@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>کاوشگر جهان</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: Tahoma, 'Segoe UI', sans-serif; background: #f5f5f0; color: #1a1a18; min-height: 100vh; padding: 1.5rem; }
+  h1 { font-size: 20px; font-weight: 500; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 10px; }
+  #app { max-width: 900px; margin: 0 auto; }
+  #map-wrap { background: #fff; border-radius: 12px; border: 0.5px solid rgba(0,0,0,0.12); overflow: hidden; }
+  #search-wrap { padding: 0.75rem 1rem; border-bottom: 0.5px solid rgba(0,0,0,0.1); display: flex; align-items: center; gap: 8px; }
+  #csearch { border: none; outline: none; background: transparent; font-size: 13px; color: #1a1a18; flex: 1; font-family: inherit; }
+  #csearch::placeholder { color: #888; }
+  #selected-name { font-size: 12px; color: #666; }
+  path.country { cursor: pointer; stroke-width: 0.4; transition: opacity 0.15s; }
+  path.country:hover { opacity: 0.75; }
+  #info-panel { border-top: 0.5px solid rgba(0,0,0,0.1); padding: 1.25rem 1.5rem; }
+  #hint { text-align: center; padding: 1.5rem; font-size: 13px; color: #888; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 1rem; }
+  .stat-card { background: #f5f5f0; border-radius: 8px; padding: 10px 14px; }
+  .stat-label { font-size: 11px; color: #666; margin: 0 0 3px; }
+  .stat-val { font-size: 17px; font-weight: 500; color: #1a1a18; margin: 0; }
+  .bar-wrap { margin-top: 1rem; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+  .bar-label { width: 90px; color: #666; text-align: right; flex-shrink: 0; }
+  .bar-track { flex: 1; height: 8px; background: #eee; border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; }
+  .bar-val { width: 55px; color: #1a1a18; font-size: 12px; flex-shrink: 0; }
+  .meta-row { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 1rem; font-size: 12px; color: #666; }
+
+  @media (prefers-color-scheme: dark) {
+    body { background: #1a1a18; color: #f0efe8; }
+    #map-wrap { background: #2c2c2a; border-color: rgba(255,255,255,0.1); }
+    #search-wrap { border-color: rgba(255,255,255,0.1); }
+    #csearch { color: #f0efe8; }
+    #info-panel { border-color: rgba(255,255,255,0.1); }
+    .stat-card { background: #1a1a18; }
+    .stat-val { color: #f0efe8; }
+    .bar-track { background: #444; }
+    .bar-val { color: #f0efe8; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1><i class="ti ti-globe"></i> کاوشگر جهان</h1>
+  <div id="map-wrap">
+    <div id="search-wrap">
+      <i class="ti ti-search" style="font-size:16px; color:#888;"></i>
+      <input id="csearch" placeholder="جستجوی کشور به فارسی یا انگلیسی..." />
+      <span id="selected-name"></span>
+    </div>
+    <div id="map-svg-wrap" style="width:100%; line-height:0;"></div>
+    <div id="info-panel">
+      <div id="hint"><i class="ti ti-hand-click" style="font-size:24px;"></i><br><br>روی یک کشور کلیک کنید تا اطلاعات آن نمایش داده شود</div>
+      <div id="country-info" style="display:none;"></div>
+    </div>
+  </div>
+  <p style="text-align:center; font-size:11px; color:#aaa; margin-top:1rem;">بیش از ۷۰ کشور · داده‌های جمعیتی و اقتصادی</p>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+const countryData = {
+  "Afghanistan":{"fa":"افغانستان","pop":41128771,"area":652230,"gdp":14580,"capital":"کابل","region":"آسیا","lang":"پشتو، دری","currency":"افغانی","hdi":0.478,"life":63},
+  "Albania":{"fa":"آلبانی","pop":2793592,"area":28748,"gdp":18030,"capital":"تیرانا","region":"اروپا","lang":"آلبانیایی","currency":"لک","hdi":0.796,"life":77},
+  "Algeria":{"fa":"الجزایر","pop":44903225,"area":2381741,"gdp":11500,"capital":"الجزیره","region":"آفریقا","lang":"عربی","currency":"دینار","hdi":0.745,"life":77},
+  "Argentina":{"fa":"آرژانتین","pop":45773884,"area":2780400,"gdp":22000,"capital":"بوئنوس‌آیرس","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"پزو","hdi":0.842,"life":77},
+  "Australia":{"fa":"استرالیا","pop":26177413,"area":7692024,"gdp":54910,"capital":"کانبرا","region":"اقیانوسیه","lang":"انگلیسی","currency":"دلار استرالیا","hdi":0.946,"life":83},
+  "Austria":{"fa":"اتریش","pop":9042835,"area":83871,"gdp":56480,"capital":"وین","region":"اروپا","lang":"آلمانی","currency":"یورو","hdi":0.916,"life":82},
+  "Belgium":{"fa":"بلژیک","pop":11590781,"area":30528,"gdp":52290,"capital":"بروکسل","region":"اروپا","lang":"فرانسوی، هلندی","currency":"یورو","hdi":0.937,"life":82},
+  "Bolivia":{"fa":"بولیوی","pop":11836000,"area":1098581,"gdp":8310,"capital":"سوکره","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"بولیویانو","hdi":0.703,"life":72},
+  "Brazil":{"fa":"برزیل","pop":214326223,"area":8515767,"gdp":15000,"capital":"برازیلیا","region":"آمریکای جنوبی","lang":"پرتغالی","currency":"رئال","hdi":0.754,"life":75},
+  "Canada":{"fa":"کانادا","pop":38250000,"area":9984670,"gdp":52790,"capital":"اوتاوا","region":"آمریکای شمالی","lang":"انگلیسی، فرانسوی","currency":"دلار کانادا","hdi":0.929,"life":82},
+  "Chile":{"fa":"شیلی","pop":19116201,"area":756102,"gdp":25070,"capital":"سانتیاگو","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"پزو","hdi":0.855,"life":80},
+  "China":{"fa":"چین","pop":1412600000,"area":9596960,"gdp":18030,"capital":"پکن","region":"آسیا","lang":"چینی","currency":"یوان","hdi":0.768,"life":78},
+  "Colombia":{"fa":"کلمبیا","pop":50882891,"area":1141748,"gdp":15720,"capital":"بوگوتا","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"پزو","hdi":0.752,"life":77},
+  "Croatia":{"fa":"کرواسی","pop":3888529,"area":56594,"gdp":33240,"capital":"زاگرب","region":"اروپا","lang":"کرواتی","currency":"یورو","hdi":0.858,"life":78},
+  "Cuba":{"fa":"کوبا","pop":11326616,"area":109884,"gdp":8800,"capital":"هاوانا","region":"آمریکای مرکزی","lang":"اسپانیایی","currency":"پزو","hdi":0.764,"life":79},
+  "Czech Republic":{"fa":"چک","pop":10900555,"area":78866,"gdp":43090,"capital":"پراگ","region":"اروپا","lang":"چکی","currency":"کرون","hdi":0.889,"life":79},
+  "Denmark":{"fa":"دانمارک","pop":5873420,"area":42924,"gdp":60120,"capital":"کپنهاگ","region":"اروپا","lang":"دانمارکی","currency":"کرون","hdi":0.940,"life":81},
+  "Ecuador":{"fa":"اکوادور","pop":17797737,"area":283561,"gdp":11800,"capital":"کیتو","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"دلار آمریکا","hdi":0.740,"life":78},
+  "Egypt":{"fa":"مصر","pop":104258327,"area":1001449,"gdp":12990,"capital":"قاهره","region":"آفریقا","lang":"عربی","currency":"پوند","hdi":0.731,"life":72},
+  "Ethiopia":{"fa":"اتیوپی","pop":120812698,"area":1104300,"gdp":2490,"capital":"آدیس‌آبابا","region":"آفریقا","lang":"آمهاری","currency":"بر","hdi":0.498,"life":66},
+  "Finland":{"fa":"فنلاند","pop":5540720,"area":338145,"gdp":53650,"capital":"هلسینکی","region":"اروپا","lang":"فنلاندی","currency":"یورو","hdi":0.940,"life":82},
+  "France":{"fa":"فرانسه","pop":67750000,"area":643801,"gdp":45290,"capital":"پاریس","region":"اروپا","lang":"فرانسوی","currency":"یورو","hdi":0.903,"life":82},
+  "Germany":{"fa":"آلمان","pop":83783942,"area":357114,"gdp":54980,"capital":"برلین","region":"اروپا","lang":"آلمانی","currency":"یورو","hdi":0.942,"life":81},
+  "Ghana":{"fa":"غنا","pop":32395450,"area":238533,"gdp":5030,"capital":"آکرا","region":"آفریقا","lang":"انگلیسی","currency":"سدی","hdi":0.632,"life":64},
+  "Greece":{"fa":"یونان","pop":10718565,"area":131957,"gdp":30590,"capital":"آتن","region":"اروپا","lang":"یونانی","currency":"یورو","hdi":0.887,"life":82},
+  "Hungary":{"fa":"مجارستان","pop":9749763,"area":93028,"gdp":34470,"capital":"بوداپست","region":"اروپا","lang":"مجاری","currency":"فورینت","hdi":0.846,"life":76},
+  "India":{"fa":"هند","pop":1380004385,"area":3287263,"gdp":7240,"capital":"دهلی‌نو","region":"آسیا","lang":"هندی، انگلیسی","currency":"روپیه","hdi":0.633,"life":70},
+  "Indonesia":{"fa":"اندونزی","pop":273523615,"area":1904569,"gdp":13500,"capital":"جاکارتا","region":"آسیا","lang":"اندونزیایی","currency":"روپیه","hdi":0.705,"life":71},
+  "Iran":{"fa":"ایران","pop":86022837,"area":1648195,"gdp":13300,"capital":"تهران","region":"آسیا","lang":"فارسی","currency":"ریال","hdi":0.774,"life":77},
+  "Iraq":{"fa":"عراق","pop":40222493,"area":438317,"gdp":9560,"capital":"بغداد","region":"آسیا","lang":"عربی، کردی","currency":"دینار","hdi":0.686,"life":72},
+  "Ireland":{"fa":"ایرلند","pop":5006907,"area":70273,"gdp":98960,"capital":"دوبلین","region":"اروپا","lang":"انگلیسی، ایرلندی","currency":"یورو","hdi":0.945,"life":82},
+  "Israel":{"fa":"اسرائیل","pop":9364000,"area":22072,"gdp":46440,"capital":"اورشلیم","region":"آسیا","lang":"عبری","currency":"شکل","hdi":0.919,"life":83},
+  "Italy":{"fa":"ایتالیا","pop":60461826,"area":301340,"gdp":38160,"capital":"رم","region":"اروپا","lang":"ایتالیایی","currency":"یورو","hdi":0.895,"life":83},
+  "Japan":{"fa":"ژاپن","pop":125681593,"area":377930,"gdp":42620,"capital":"توکیو","region":"آسیا","lang":"ژاپنی","currency":"ین","hdi":0.925,"life":84},
+  "Jordan":{"fa":"اردن","pop":10203134,"area":89342,"gdp":10530,"capital":"عمان","region":"آسیا","lang":"عربی","currency":"دینار","hdi":0.729,"life":75},
+  "Kazakhstan":{"fa":"قزاقستان","pop":19397998,"area":2724900,"gdp":28340,"capital":"آستانه","region":"آسیا","lang":"قزاقی، روسی","currency":"تنگه","hdi":0.811,"life":73},
+  "Kenya":{"fa":"کنیا","pop":54985698,"area":580367,"gdp":5280,"capital":"نایروبی","region":"آفریقا","lang":"سواحیلی، انگلیسی","currency":"شیلینگ","hdi":0.601,"life":66},
+  "South Korea":{"fa":"کره جنوبی","pop":51744876,"area":100210,"gdp":44740,"capital":"سئول","region":"آسیا","lang":"کره‌ای","currency":"وون","hdi":0.925,"life":83},
+  "Kuwait":{"fa":"کویت","pop":4328550,"area":17818,"gdp":52770,"capital":"کویت","region":"آسیا","lang":"عربی","currency":"دینار","hdi":0.831,"life":78},
+  "Malaysia":{"fa":"مالزی","pop":32365999,"area":329847,"gdp":30420,"capital":"کوالالامپور","region":"آسیا","lang":"مالایی","currency":"رینگیت","hdi":0.803,"life":76},
+  "Mexico":{"fa":"مکزیک","pop":128932753,"area":1964375,"gdp":19870,"capital":"مکزیکوسیتی","region":"آمریکای شمالی","lang":"اسپانیایی","currency":"پزو","hdi":0.758,"life":75},
+  "Morocco":{"fa":"مراکش","pop":37344795,"area":446550,"gdp":8960,"capital":"رباط","region":"آفریقا","lang":"عربی، بربری","currency":"درهم","hdi":0.683,"life":77},
+  "Netherlands":{"fa":"هلند","pop":17564014,"area":41543,"gdp":57620,"capital":"آمستردام","region":"اروپا","lang":"هلندی","currency":"یورو","hdi":0.941,"life":82},
+  "New Zealand":{"fa":"نیوزیلند","pop":5121700,"area":268838,"gdp":44430,"capital":"ولینگتون","region":"اقیانوسیه","lang":"انگلیسی، مائوری","currency":"دلار نیوزیلند","hdi":0.937,"life":82},
+  "Nigeria":{"fa":"نیجریه","pop":218541212,"area":923768,"gdp":5170,"capital":"ابوجا","region":"آفریقا","lang":"انگلیسی","currency":"نایرا","hdi":0.535,"life":62},
+  "Norway":{"fa":"نروژ","pop":5421241,"area":323802,"gdp":82650,"capital":"اسلو","region":"اروپا","lang":"نروژی","currency":"کرون","hdi":0.961,"life":83},
+  "Pakistan":{"fa":"پاکستان","pop":220892331,"area":881913,"gdp":5510,"capital":"اسلام‌آباد","region":"آسیا","lang":"اردو، انگلیسی","currency":"روپیه","hdi":0.544,"life":67},
+  "Peru":{"fa":"پرو","pop":32971846,"area":1285216,"gdp":12780,"capital":"لیما","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"سول","hdi":0.762,"life":76},
+  "Philippines":{"fa":"فیلیپین","pop":113880328,"area":300000,"gdp":9040,"capital":"مانیل","region":"آسیا","lang":"فیلیپینی، انگلیسی","currency":"پزو","hdi":0.699,"life":72},
+  "Poland":{"fa":"لهستان","pop":37797005,"area":312696,"gdp":36680,"capital":"ورشو","region":"اروپا","lang":"لهستانی","currency":"زلوتی","hdi":0.876,"life":78},
+  "Portugal":{"fa":"پرتغال","pop":10305564,"area":92212,"gdp":33180,"capital":"لیسبون","region":"اروپا","lang":"پرتغالی","currency":"یورو","hdi":0.866,"life":81},
+  "Romania":{"fa":"رومانی","pop":19237691,"area":238397,"gdp":32940,"capital":"بخارست","region":"اروپا","lang":"رومانیایی","currency":"لئو","hdi":0.821,"life":76},
+  "Russia":{"fa":"روسیه","pop":144104080,"area":17098242,"gdp":28270,"capital":"مسکو","region":"اروپا/آسیا","lang":"روسی","currency":"روبل","hdi":0.821,"life":73},
+  "Saudi Arabia":{"fa":"عربستان","pop":35013414,"area":2149690,"gdp":46820,"capital":"ریاض","region":"آسیا","lang":"عربی","currency":"ریال","hdi":0.875,"life":76},
+  "South Africa":{"fa":"آفریقای جنوبی","pop":60041994,"area":1219090,"gdp":13260,"capital":"پرتوریا","region":"آفریقا","lang":"زولو، خوسا، آفریکانس...","currency":"رند","hdi":0.713,"life":64},
+  "Spain":{"fa":"اسپانیا","pop":47351567,"area":505990,"gdp":38270,"capital":"مادرید","region":"اروپا","lang":"اسپانیایی","currency":"یورو","hdi":0.905,"life":83},
+  "Sudan":{"fa":"سودان","pop":44909353,"area":1861484,"gdp":2450,"capital":"خارطوم","region":"آفریقا","lang":"عربی","currency":"پوند","hdi":0.510,"life":66},
+  "Sweden":{"fa":"سوئد","pop":10379295,"area":450295,"gdp":55380,"capital":"استکهلم","region":"اروپا","lang":"سوئدی","currency":"کرون","hdi":0.947,"life":83},
+  "Switzerland":{"fa":"سوئیس","pop":8654622,"area":41285,"gdp":88010,"capital":"برن","region":"اروپا","lang":"آلمانی، فرانسوی، ایتالیایی","currency":"فرانک","hdi":0.962,"life":84},
+  "Syria":{"fa":"سوریه","pop":21324000,"area":185180,"gdp":2970,"capital":"دمشق","region":"آسیا","lang":"عربی","currency":"پوند","hdi":0.577,"life":73},
+  "Thailand":{"fa":"تایلند","pop":71601103,"area":513120,"gdp":19110,"capital":"بانکوک","region":"آسیا","lang":"تایلندی","currency":"بات","hdi":0.800,"life":78},
+  "Tunisia":{"fa":"تونس","pop":11818618,"area":163610,"gdp":11130,"capital":"تونس","region":"آفریقا","lang":"عربی","currency":"دینار","hdi":0.740,"life":76},
+  "Turkey":{"fa":"ترکیه","pop":84339067,"area":783562,"gdp":31050,"capital":"آنکارا","region":"اروپا/آسیا","lang":"ترکی","currency":"لیر","hdi":0.838,"life":78},
+  "Ukraine":{"fa":"اوکراین","pop":43531422,"area":603550,"gdp":14040,"capital":"کیف","region":"اروپا","lang":"اوکراینی","currency":"هریونیا","hdi":0.773,"life":73},
+  "United Arab Emirates":{"fa":"امارات","pop":9890402,"area":83600,"gdp":69000,"capital":"ابوظبی","region":"آسیا","lang":"عربی","currency":"درهم","hdi":0.911,"life":78},
+  "United Kingdom":{"fa":"بریتانیا","pop":67886011,"area":242495,"gdp":45570,"capital":"لندن","region":"اروپا","lang":"انگلیسی","currency":"پوند","hdi":0.932,"life":81},
+  "United States of America":{"fa":"ایالات متحده آمریکا","pop":331002651,"area":9833517,"gdp":64140,"capital":"واشینگتن","region":"آمریکای شمالی","lang":"انگلیسی","currency":"دلار","hdi":0.921,"life":79},
+  "Uruguay":{"fa":"اروگوئه","pop":3473730,"area":176215,"gdp":23010,"capital":"مونته‌ویدئو","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"پزو","hdi":0.809,"life":78},
+  "Uzbekistan":{"fa":"ازبکستان","pop":35300000,"area":448978,"gdp":8250,"capital":"تاشکند","region":"آسیا","lang":"ازبکی","currency":"سوم","hdi":0.727,"life":72},
+  "Venezuela":{"fa":"ونزوئلا","pop":28435943,"area":916445,"gdp":6370,"capital":"کاراکاس","region":"آمریکای جنوبی","lang":"اسپانیایی","currency":"بولیوار","hdi":0.711,"life":72},
+  "Vietnam":{"fa":"ویتنام","pop":97338579,"area":331212,"gdp":10620,"capital":"هانوی","region":"آسیا","lang":"ویتنامی","currency":"دونگ","hdi":0.703,"life":73},
+  "Yemen":{"fa":"یمن","pop":33696614,"area":527968,"gdp":1460,"capital":"صنعا","region":"آسیا","lang":"عربی","currency":"ریال","hdi":0.455,"life":65},
+  "Zambia":{"fa":"زامبیا","pop":19473125,"area":752618,"gdp":3770,"capital":"لوساکا","region":"آفریقا","lang":"انگلیسی","currency":"کواچا","hdi":0.565,"life":64},
+  "Zimbabwe":{"fa":"زیمبابوه","pop":14862924,"area":390757,"gdp":2850,"capital":"هراره","region":"آفریقا","lang":"انگلیسی، شونا","currency":"دلار زیمبابوه","hdi":0.571,"life":62}
+};
+
+const regionColors = {
+  "آسیا":"#378ADD","اروپا":"#7F77DD","آفریقا":"#EF9F27","آمریکای شمالی":"#D85A30",
+  "آمریکای جنوبی":"#D4537E","آمریکای مرکزی":"#D85A30","اقیانوسیه":"#1D9E75","اروپا/آسیا":"#5DCAA5"
+};
+
+const isDark = matchMedia('(prefers-color-scheme: dark)').matches;
+const defaultFill = isDark ? "#444441" : "#D3D1C7";
+const strokeColor = isDark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.7)";
+let selectedEl = null;
+
+function formatPop(n) {
+  if(n>=1e9) return (n/1e9).toFixed(2)+' میلیارد';
+  if(n>=1e6) return Math.round(n/1e6)+' میلیون';
+  return n.toLocaleString();
+}
+
+function showCountry(name, pathEl) {
+  const d = countryData[name];
+  if(!d) return;
+  if(selectedEl) selectedEl.attr('fill', getCountryFill(selectedEl.attr('data-name')));
+  selectedEl = pathEl;
+  pathEl.attr('fill', isDark ? '#185FA5' : '#0C447C');
+  document.getElementById('selected-name').textContent = d.fa;
+  document.getElementById('hint').style.display = 'none';
+  document.getElementById('country-info').style.display = 'block';
+  const rc = regionColors[d.region] || defaultFill;
+  const hdiPct = Math.round(d.hdi * 100);
+  const lifePct = Math.round((d.life - 50) / 40 * 100);
+  const gdpPct = Math.min(100, Math.round(d.gdp / 1000));
+  document.getElementById('country-info').innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+      <div>
+        <p style="margin:0;font-size:18px;font-weight:500;">${d.fa}</p>
+        <p style="margin:0;font-size:13px;color:#888;">${name}</p>
+      </div>
+      <span style="font-size:11px;padding:3px 10px;border-radius:8px;background:${rc}22;color:${rc};border:0.5px solid ${rc}66;">${d.region}</span>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-card"><p class="stat-label">👥 جمعیت</p><p class="stat-val" style="font-size:14px;">${formatPop(d.pop)}</p></div>
+      <div class="stat-card"><p class="stat-label">🗺️ مساحت</p><p class="stat-val" style="font-size:13px;">${d.area.toLocaleString()} km²</p></div>
+      <div class="stat-card"><p class="stat-label">🏛️ پایتخت</p><p class="stat-val" style="font-size:14px;">${d.capital}</p></div>
+      <div class="stat-card"><p class="stat-label">💰 GDP سرانه</p><p class="stat-val" style="font-size:13px;">$${d.gdp.toLocaleString()}</p></div>
+    </div>
+    <div class="bar-wrap">
+      <div class="bar-row">
+        <span class="bar-label">شاخص HDI</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${hdiPct}%;background:#7F77DD;"></div></div>
+        <span class="bar-val">${d.hdi}</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">امید به زندگی</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${lifePct}%;background:#1D9E75;"></div></div>
+        <span class="bar-val">${d.life} سال</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">GDP / 1000</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${gdpPct}%;background:#378ADD;"></div></div>
+        <span class="bar-val">${Math.round(d.gdp/1000)}k</span>
+      </div>
+    </div>
+    <div class="meta-row">
+      <span>🗣️ ${d.lang}</span>
+      <span>💳 ${d.currency}</span>
+    </div>
+  `;
+}
+
+function getCountryFill(name) {
+  if(!name || !countryData[name]) return defaultFill;
+  return regionColors[countryData[name].region] || defaultFill;
+}
+
+const idToName = {
+  4:"Afghanistan",8:"Albania",12:"Algeria",32:"Argentina",36:"Australia",40:"Austria",56:"Belgium",68:"Bolivia",76:"Brazil",124:"Canada",152:"Chile",156:"China",170:"Colombia",191:"Croatia",192:"Cuba",203:"Czech Republic",208:"Denmark",218:"Ecuador",818:"Egypt",231:"Ethiopia",246:"Finland",250:"France",276:"Germany",288:"Ghana",300:"Greece",348:"Hungary",356:"India",360:"Indonesia",364:"Iran",368:"Iraq",372:"Ireland",376:"Israel",380:"Italy",392:"Japan",400:"Jordan",398:"Kazakhstan",404:"Kenya",410:"South Korea",414:"Kuwait",458:"Malaysia",484:"Mexico",504:"Morocco",528:"Netherlands",554:"New Zealand",566:"Nigeria",578:"Norway",586:"Pakistan",604:"Peru",608:"Philippines",616:"Poland",620:"Portugal",642:"Romania",643:"Russia",682:"Saudi Arabia",710:"South Africa",724:"Spain",729:"Sudan",752:"Sweden",756:"Switzerland",760:"Syria",764:"Thailand",788:"Tunisia",792:"Turkey",804:"Ukraine",784:"United Arab Emirates",826:"United Kingdom",840:"United States of America",858:"Uruguay",860:"Uzbekistan",862:"Venezuela",704:"Vietnam",887:"Yemen",894:"Zambia",716:"Zimbabwe"
+};
+
+function getNameById(id) { return idToName[parseInt(id)]; }
+
+const W=900, H=500;
+const svg = d3.select('#map-svg-wrap').append('svg').attr('viewBox',`0 0 ${W} ${H}`).attr('width','100%');
+const projection = d3.geoNaturalEarth1().scale(153).translate([W/2, H/2]);
+const path = d3.geoPath(projection);
+
+d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').then(world => {
+  svg.selectAll('path.country')
+    .data(topojson.feature(world, world.objects.countries).features)
+    .join('path')
+    .attr('class','country')
+    .attr('d', path)
+    .attr('stroke', strokeColor)
+    .attr('fill', defaultFill)
+    .each(function(d) {
+      const name = getNameById(d.id);
+      d3.select(this).attr('data-name', name||'').attr('fill', name && countryData[name] ? (regionColors[countryData[name].region]||defaultFill) : defaultFill);
+    })
+    .on('click', function(event, d) {
+      const name = getNameById(d.id);
+      if(name && countryData[name]) showCountry(name, d3.select(this));
+    });
+});
+
+document.getElementById('csearch').addEventListener('input', function() {
+  const q = this.value.toLowerCase().trim();
+  if(!q) return;
+  for(const [en, info] of Object.entries(countryData)) {
+    if(info.fa.includes(q) || en.toLowerCase().includes(q)) {
+      const el = svg.selectAll('path.country').filter(d => getNameById(d.id)===en);
+      if(!el.empty()) { showCountry(en, el); break; }
+    }
+  }
+});
+</script>
+</body>
+</html>
